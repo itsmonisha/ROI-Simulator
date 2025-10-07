@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Invoicing ROI Simulator</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; background: #f7f7f7; }
+        .container { max-width: 600px; margin: 40px auto; background: #fff; padding: 32px; border-radius: 8px; box-shadow: 0 2px 8px #ccc; }
+        h1 { text-align: center; margin-bottom: 24px; }
+        form label { display: block; margin-top: 16px; font-weight: bold; }
+        form input[type="text"], form input[type="number"], form input[type="email"] {
+            width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px;
+        }
+        .results { background: #eafbea; padding: 16px; border-radius: 6px; margin-top: 24px; }
+        .actions { margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap; }
+        button { padding: 10px 18px; border: none; border-radius: 4px; background: #0078d4; color: #fff; cursor: pointer; font-weight: bold; }
+        button:disabled { background: #ccc; }
+        .scenarios { margin-top: 32px; }
+        .scenarios-list { list-style: none; padding: 0; }
+        .scenarios-list li { background: #f1f1f1; margin-bottom: 8px; padding: 8px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; }
+        .report-modal { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.4); align-items: center; justify-content: center; }
+        .report-content { background: #fff; padding: 24px; border-radius: 8px; min-width: 300px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Invoicing ROI Simulator</h1>
+        <form id="roi-form" autocomplete="off">
+            <label for="scenario_name">Scenario Name</label>
+            <input type="text" id="scenario_name" name="scenario_name" required maxlength="32">
+
+            <label for="monthly_invoice_volume">Monthly Invoice Volume</label>
+            <input type="number" id="monthly_invoice_volume" name="monthly_invoice_volume" required min="1">
+
+            <label for="num_ap_staff">Number of AP Staff</label>
+            <input type="number" id="num_ap_staff" name="num_ap_staff" required min="1">
+
+            <label for="avg_hours_per_invoice">Avg Hours per Invoice</label>
+            <input type="number" id="avg_hours_per_invoice" name="avg_hours_per_invoice" required min="0.01" step="0.01">
+
+            <label for="hourly_wage">Hourly Wage ($)</label>
+            <input type="number" id="hourly_wage" name="hourly_wage" required min="1">
+
+            <label for="error_rate_manual">Manual Error Rate (%)</label>
+            <input type="number" id="error_rate_manual" name="error_rate_manual" required min="0" max="100" step="0.01">
+
+            <label for="error_cost">Error Cost ($)</label>
+            <input type="number" id="error_cost" name="error_cost" required min="1">
+
+            <label for="time_horizon_months">Time Horizon (Months)</label>
+            <input type="number" id="time_horizon_months" name="time_horizon_months" required min="1" max="120">
+
+            <label for="one_time_implementation_cost">One-Time Implementation Cost ($)</label>
+            <input type="number" id="one_time_implementation_cost" name="one_time_implementation_cost" min="0" value="0">
+
+            <div class="actions">
+                <button type="submit" id="simulate-btn">Simulate</button>
+                <button type="button" id="save-btn" disabled>Save Scenario</button>
+                <button type="button" id="report-btn" disabled>Download Report</button>
+            </div>
+        </form>
+
+        <div class="results" id="results" style="display:none;">
+            <h3>Simulation Results</h3>
+            <div id="results-content"></div>
+        </div>
+
+        <div class="scenarios">
+            <h3>Saved Scenarios</h3>
+            <ul class="scenarios-list" id="scenarios-list"></ul>
+        </div>
+    </div>
+
+    <div class="report-modal" id="report-modal">
+        <div class="report-content">
+            <h3>Enter Email to Download Report</h3>
+            <form id="report-form">
+                <input type="email" id="report-email" name="email" required placeholder="your@email.com">
+                <div style="margin-top:16px;">
+                    <button type="submit">Get Report</button>
+                    <button type="button" id="close-modal" style="background:#ccc;color:#333;margin-left:8px;">Cancel</button>
+                </div>
+            </form>
+            <div id="report-status" style="margin-top:12px;color:#0078d4;"></div>
+        </div>
+    </div>
+
+    <script>
+        // API base URL
+        const API = '';
+
+        // Form elements
+        const roiForm = document.getElementById('roi-form');
+        const resultsDiv = document.getElementById('results');
+        const resultsContent = document.getElementById('results-content');
+        const saveBtn = document.getElementById('save-btn');
+        const reportBtn = document.getElementById('report-btn');
+        const scenariosList = document.getElementById('scenarios-list');
+        const reportModal = document.getElementById('report-modal');
+        const reportForm = document.getElementById('report-form');
+        const reportEmail = document.getElementById('report-email');
+        const reportStatus = document.getElementById('report-status');
+        const closeModalBtn = document.getElementById('close-modal');
+
+        let lastSimulation = null;
+        let lastScenarioId = null;
+
+        // Helper: Get form data as object
+        function getFormData() {
+            const data = {};
+            Array.from(roiForm.elements).forEach(el => {
+                if (el.name) {
+                    data[el.name] = el.type === 'number' ? Number(el.value) : el.value;
+                }
+            });
+            return data;
+        }
+
+        // Simulate ROI
+        roiForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = getFormData();
+            resultsContent.textContent = 'Calculating...';
+            resultsDiv.style.display = 'block';
+            saveBtn.disabled = true;
+            reportBtn.disabled = true;
+            lastScenarioId = null;
+
+            try {
+                const res = await fetch(API + '/simulate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                lastSimulation = result;
+                showResults(result);
+                saveBtn.disabled = false;
+                reportBtn.disabled = false;
+            } catch {
+                resultsContent.textContent = 'Error: Could not simulate. Check backend.';
+            }
+        });
+
+        // Show results
+        function showResults(r) {
+            resultsContent.innerHTML = `
+                <b>Monthly Savings:</b> $${r.monthly_savings.toLocaleString(undefined, {maximumFractionDigits:2})}<br>
+                <b>Payback Period:</b> ${r.payback_months.toFixed(2)} months<br>
+                <b>ROI (${r.time_horizon_months} months):</b> ${r.roi_percentage.toFixed(1)}%<br>
+                <b>Cumulative Savings:</b> $${r.cumulative_savings.toLocaleString(undefined, {maximumFractionDigits:2})}<br>
+                <b>Net Savings:</b> $${r.net_savings.toLocaleString(undefined, {maximumFractionDigits:2})}
+            `;
+        }
+
+        // Save scenario
+        saveBtn.addEventListener('click', async () => {
+            if (!lastSimulation) return;
+            saveBtn.disabled = true;
+            try {
+                const res = await fetch(API + '/scenarios', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...getFormData(), ...lastSimulation })
+                });
+                const saved = await res.json();
+                lastScenarioId = saved.id;
+                loadScenarios();
+            } catch {
+                alert('Error saving scenario.');
+            }
+            saveBtn.disabled = false;
+        });
+
+        // Load scenarios
+        async function loadScenarios() {
+            scenariosList.innerHTML = '<li>Loading...</li>';
+            try {
+                const res = await fetch(API + '/scenarios');
+                const scenarios = await res.json();
+                scenariosList.innerHTML = '';
+                scenarios.forEach(s => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <span><b>${s.scenario_name}</b> (${s.monthly_invoice_volume} invoices)</span>
+                        <span>
+                            <button data-id="${s.id}" class="load-btn" style="background:#0078d4;color:#fff;">Load</button>
+                            <button data-id="${s.id}" class="delete-btn" style="background:#e00;color:#fff;">Delete</button>
+                        </span>
+                    `;
+                    scenariosList.appendChild(li);
+                });
+                // Attach events
+                document.querySelectorAll('.load-btn').forEach(btn => {
+                    btn.onclick = async () => {
+                        const id = btn.getAttribute('data-id');
+                        const res = await fetch(API + '/scenarios/' + id);
+                        const scenario = await res.json();
+                        Object.keys(scenario).forEach(k => {
+                            if (roiForm[k]) roiForm[k].value = scenario[k];
+                        });
+                        showResults(scenario);
+                        resultsDiv.style.display = 'block';
+                        lastSimulation = scenario;
+                        lastScenarioId = id;
+                        saveBtn.disabled = false;
+                        reportBtn.disabled = false;
+                    };
+                });
+                document.querySelectorAll('.delete-btn').forEach(btn => {
+                    btn.onclick = async () => {
+                        const id = btn.getAttribute('data-id');
+                        await fetch(API + '/scenarios/' + id, { method: 'DELETE' });
+                        loadScenarios();
+                    };
+                });
+            } catch {
+                scenariosList.innerHTML = '<li>Error loading scenarios.</li>';
+            }
+        }
+
+        // Report modal
+        reportBtn.addEventListener('click', () => {
+            reportModal.style.display = 'flex';
+            reportEmail.value = '';
+            reportStatus.textContent = '';
+        });
+        closeModalBtn.onclick = () => {
+            reportModal.style.display = 'none';
+        };
+
+        // Generate report
+        reportForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            reportStatus.textContent = 'Generating report...';
+            try {
+                const res = await fetch(API + '/report/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email: reportEmail.value,
+                        scenario_id: lastScenarioId,
+                        ...getFormData()
+                    })
+                });
+                const result = await res.json();
+                if (result && result.report_url) {
+                    reportStatus.innerHTML = `<a href="${result.report_url}" target="_blank">Download Report</a>`;
+                } else {
+                    reportStatus.textContent = 'Error generating report.';
+                }
+            } catch {
+                reportStatus.textContent = 'Error generating report.';
+            }
+        });
+
+        // Initial load
+        loadScenarios();
+    </script>
+</body>
+</html>

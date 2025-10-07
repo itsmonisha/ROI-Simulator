@@ -1,0 +1,30 @@
+{
+    "name": "roi-calculator-backend",
+    "version": "1.0.0",
+    "description": "Backend for Invoicing ROI Simulator",
+    "main": "index.js",
+    "scripts": {
+        "start": "node index.js",
+        "dev": "nodemon index.js"
+    },
+    "keywords": [
+        "roi",
+        "calculator",
+        "invoicing",
+        "backend",
+        "api"
+    ],
+    "author": "",
+    "license": "MIT",
+    "dependencies": {
+        "express": "^4.18.2",
+        "body-parser": "^1.20.2",
+        "cors": "^2.8.5",
+        "uuid": "^9.0.0",
+        "lowdb": "^6.0.1",
+        "pdfkit": "^0.13.0"
+    },
+    "devDependencies": {
+        "nodemon": "^3.0.1"
+    }
+}
